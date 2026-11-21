@@ -116,9 +116,10 @@ export function parseTop(text: string): Map<number, number> {
 
 export const SETTLE_MS = 10 * 60_000;
 export const MIN_GROWTH_BYTES = 50 * 1024 ** 2;
-/** Longest gap between readings that counts toward settling: a little over the 120 s hidden-panel interval.
+/** Longest gap between readings that counts toward settling: the 120 s hidden interval, plus up to 30 s
+ * when the panel is hidden mid-cycle, plus slack for `ps` and `top`.
  * A longer gap means the Mac slept (or timers stalled), so it counts as 0. */
-export const MAX_GAP_MS = 150_000;
+export const MAX_GAP_MS = 180_000;
 
 export interface Growth {
   bytes: number;
@@ -178,6 +179,6 @@ export function formatBytes(bytes: number): string {
 
 /** → "+1.6 GB in 3 h" or "+100 MB in 45 min". */
 export function formatGrowth(growth: Growth, now: number): string {
-  const minutes = Math.round((now - growth.since) / 60_000);
+  const minutes = Math.max(0, Math.round((now - growth.since) / 60_000)); // clock set back: not negative
   return `+${formatBytes(growth.bytes)} in ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}`;
 }

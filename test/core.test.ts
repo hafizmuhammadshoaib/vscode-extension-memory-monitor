@@ -185,6 +185,17 @@ test('growth: time asleep does not count toward settling', () => {
   assert.deepEqual(g.growth([1], later), { bytes: 190 * MB, baseline: 1510 * MB, since: at(615) });
 });
 
+test('growth: a 151 s gap from hiding the panel mid-cycle still counts', () => {
+  const g = new GrowthTracker();
+  g.update(mem([[1, 100]]), at(0));
+  poll(g, 2, 6, [[1, 100]]); // 6 min observed
+  g.update(mem([[1, 100]]), at(6) + 151_000); // 8.5 min observed
+  g.update(mem([[1, 100]]), at(6) + 271_000); // 10.5 min observed: baseline
+  const now = mem([[1, 200]]);
+  g.update(now, at(20));
+  assert.equal(g.growth([1], now)?.since, at(6) + 271_000);
+});
+
 test('growth: setting the clock back does not undo settling', () => {
   const g = new GrowthTracker();
   g.update(mem([[1, 100]]), at(0));
@@ -250,4 +261,5 @@ test('formatBytes uses GB from 1 GB up, MB below', () => {
 test('formatGrowth shows hours from 60 minutes up', () => {
   assert.equal(formatGrowth({ bytes: 1638 * MB, baseline: 1536 * MB, since: at(10) }, at(190)), '+1.6 GB in 3 h');
   assert.equal(formatGrowth({ bytes: 100 * MB, baseline: 0, since: at(10) }, at(55)), '+100 MB in 45 min');
+  assert.equal(formatGrowth({ bytes: 100 * MB, baseline: 0, since: at(60) }, at(10)), '+100 MB in 0 min'); // clock set back
 });

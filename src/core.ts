@@ -18,6 +18,83 @@ export function parsePs(text: string): Proc[] {
   return procs;
 }
 
+/** The slice of `vscode.Extension` that attribution needs. */
+export interface Ext {
+  id: string;
+  extensionPath: string;
+}
+
+export interface Group {
+  /** 'host', an extension id, or 'other:<pid>' for an unmatched direct child of the host. */
+  key: string;
+  /** Executable name; set only for 'other' groups. */
+  name?: string;
+  pids: number[];
+}
+
+export const TS_EXTENSION = 'vscode.typescript-language-features';
+
+/**
+ * Groups the host and its descendants by owning extension (HLD section 6).
+ * `excludePids` drops processes the monitor spawned itself, such as its own `ps`.
+ */
+export function attribute(procs: Proc[], hostPid: number, exts: Ext[], excludePids: number[] = []): Group[] {
+  const children = new Map<number, Proc[]>();
+  for (const p of procs) {
+    const list = children.get(p.ppid);
+    if (list) list.push(p);
+    else children.set(p.ppid, [p]);
+  }
+
+  const groups = new Map<string, Group>([['host', { key: 'host', pids: [hostPid] }]]);
+  const ownerOf = new Map<number, string>([[hostPid, 'host']]);
+
+  // Breadth-first, so a parent's owner is known before its children are visited.
+  const queue = [hostPid];
+  for (const parent of queue) {
+    for (const p of children.get(parent) ?? []) {
+      if (excludePids.includes(p.pid)) continue;
+      let key = matchExtension(p.command, exts);
+      let name: string | undefined;
+      if (!key && parent === hostPid) {
+        key = `other:${p.pid}`;
+        name = exeName(p.command);
+      }
+      key ??= ownerOf.get(parent)!; // inherit from the nearest matched ancestor
+
+      ownerOf.set(p.pid, key);
+      const group = groups.get(key);
+      if (group) group.pids.push(p.pid);
+      else groups.set(key, { key, name, pids: [p.pid] });
+      queue.push(p.pid);
+    }
+  }
+  return [...groups.values()];
+}
+
+function matchExtension(command: string, exts: Ext[]): string | undefined {
+  // Built-in tsserver and a workspace one ("Use Workspace Version") alike.
+  if (command.includes('/typescript/lib/tsserver.js')) return TS_EXTENSION;
+  // Earliest path in the command line wins: that is the program being run, not an argument.
+  let best: string | undefined;
+  let at = Infinity;
+  for (const e of exts) {
+    const i = command.indexOf(e.extensionPath + '/');
+    if (i >= 0 && i < at) {
+      best = e.id;
+      at = i;
+    }
+  }
+  return best;
+}
+
+/** "…/MacOS/Code Helper (Plugin) --flag /x/server.js" → "server.js"; "/usr/bin/git status" → "git". */
+function exeName(command: string): string {
+  const rest = command.replace(/^.*Code Helper \(Plugin\)\s*/, '');
+  const token = rest.split(/\s+/).find((t) => !t.startsWith('-')) ?? rest;
+  return token.slice(token.lastIndexOf('/') + 1);
+}
+
 const UNIT = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
 const TOP_ROW = /^(\d+)\s+(\d+(?:\.\d+)?)([BKMG])[+-]?\s*$/;
 

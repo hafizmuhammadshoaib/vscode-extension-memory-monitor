@@ -17,7 +17,7 @@
   "main": "./out/src/extension.js",
   "scripts": {
     "compile": "tsc -p .",
-    "test": "tsc -p . && node --test out/test/",
+    "test": "tsc -p . && node --test out/test/*.test.js",
     "package": "npx @vscode/vsce package"
   },
   "devDependencies": {

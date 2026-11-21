@@ -40,7 +40,7 @@ vscode-ext-mem-monitor/
         └── top.txt       real top output from this machine
 ```
 
-npm scripts: `compile` (`tsc`), `test` (`tsc && node --test out/test/`), `package` (`npx @vscode/vsce package`).
+npm scripts: `compile` (`tsc`), `test` (`tsc && node --test out/test/*.test.js`), `package` (`npx @vscode/vsce package`).
 
 ## Steps
 

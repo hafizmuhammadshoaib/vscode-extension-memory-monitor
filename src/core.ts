@@ -110,3 +110,45 @@ export function parseTop(text: string): Map<number, number> {
   }
   return bytes;
 }
+
+export const SETTLE_MS = 10 * 60_000;
+export const MIN_GROWTH_BYTES = 50 * 1024 ** 2;
+
+export interface Growth {
+  bytes: number;
+  /** When the oldest baseline in the row was taken (ms since epoch). */
+  since: number;
+}
+
+/**
+ * Remembers, per PID, when it was first seen and its baseline: the first measurement
+ * at least SETTLE_MS later, so start-up indexing never counts as growth (HLD section 7).
+ * In memory only; a restarted server has a new PID and so starts over.
+ */
+export class GrowthTracker {
+  private pids = new Map<number, { firstSeen: number; baseline?: { bytes: number; at: number } }>();
+
+  /** Records one snapshot (PID → bytes) and forgets PIDs that are gone. */
+  update(bytes: Map<number, number>, now: number): void {
+    for (const pid of this.pids.keys()) if (!bytes.has(pid)) this.pids.delete(pid);
+    for (const [pid, b] of bytes) {
+      const entry = this.pids.get(pid);
+      if (!entry) this.pids.set(pid, { firstSeen: now });
+      else if (!entry.baseline && now - entry.firstSeen >= SETTLE_MS) entry.baseline = { bytes: b, at: now };
+    }
+  }
+
+  /** A row's growth over its PIDs that have a baseline; undefined when there is nothing worth showing. */
+  growth(pids: number[], bytes: Map<number, number>): Growth | undefined {
+    let total = 0;
+    let since = Infinity;
+    for (const pid of pids) {
+      const baseline = this.pids.get(pid)?.baseline;
+      const current = bytes.get(pid);
+      if (!baseline || current === undefined) continue;
+      total += current - baseline.bytes;
+      since = Math.min(since, baseline.at);
+    }
+    return since !== Infinity && total >= MIN_GROWTH_BYTES ? { bytes: total, since } : undefined;
+  }
+}

@@ -1,12 +1,25 @@
 import * as vscode from 'vscode';
 import { execFile } from 'node:child_process';
-import { attribute, formatGB, GrowthTracker, parsePs, parseTop, type Group, type Growth } from './core';
+import {
+  attribute,
+  formatBytes,
+  formatGrowth,
+  GrowthTracker,
+  parsePs,
+  parseTop,
+  TS_EXTENSION,
+  type Growth,
+} from './core';
 
 const VISIBLE_MS = 30_000;
 const HIDDEN_MS = 120_000;
 const EXEC_OPTIONS = { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 };
+const VIEW_ID = 'memoryMonitor.processes';
 
-export interface Row extends Group {
+export interface Row {
+  key: string;
+  label: string;
+  procs: { pid: number; bytes: number; command: string }[];
   bytes: number;
   growth?: Growth;
 }
@@ -20,10 +33,21 @@ function run(file: string, args: string[]): { pid: number | undefined; output: P
   return { pid, output };
 }
 
+function label(key: string, otherName?: string): string {
+  if (key === 'host') return 'Extension host';
+  if (key === TS_EXTENSION) return 'TypeScript server';
+  if (otherName !== undefined) return `Other: ${otherName}`;
+  const displayName = vscode.extensions.getExtension(key)?.packageJSON.displayName;
+  // Built-in extensions have an untranslated "%displayName%" here.
+  return typeof displayName === 'string' && !displayName.startsWith('%') ? displayName : key;
+}
+
 async function takeSnapshot(tracker: GrowthTracker): Promise<Row[]> {
   const ps = run('/bin/ps', ['-axww', '-o', 'pid=,ppid=,command=']);
+  const procs = parsePs(await ps.output);
+  const commandOf = new Map(procs.map((p) => [p.pid, p.command]));
   const exts = vscode.extensions.all.map((e) => ({ id: e.id, extensionPath: e.extensionPath }));
-  const groups = attribute(parsePs(await ps.output), process.pid, exts, ps.pid ? [ps.pid] : []);
+  const groups = attribute(procs, process.pid, exts, ps.pid ? [ps.pid] : []);
 
   const topText = await run('/usr/bin/top', ['-l', '1', '-stats', 'pid,mem']).output;
   const all = parseTop(topText);
@@ -34,11 +58,41 @@ async function takeSnapshot(tracker: GrowthTracker): Promise<Row[]> {
   tracker.update(bytes, Date.now());
   return groups
     .map((g) => {
-      const pids = g.pids.filter((p) => bytes.has(p));
-      return { ...g, pids, bytes: pids.reduce((sum, p) => sum + bytes.get(p)!, 0), growth: tracker.growth(pids, bytes) };
+      const live = g.pids
+        .filter((pid) => bytes.has(pid))
+        .map((pid) => ({ pid, bytes: bytes.get(pid)!, command: commandOf.get(pid) ?? '' }));
+      return {
+        key: g.key,
+        label: label(g.key, g.name),
+        procs: live,
+        bytes: live.reduce((sum, p) => sum + p.bytes, 0),
+        growth: tracker.growth(live.map((p) => p.pid), bytes),
+      };
     })
-    .filter((row) => row.pids.length > 0)
+    .filter((row) => row.procs.length > 0)
     .sort((a, b) => b.bytes - a.bytes);
+}
+
+function treeItem(row: Row): vscode.TreeItem {
+  const count = row.procs.length > 1 ? ` (${row.procs.length})` : '';
+  const item = new vscode.TreeItem(row.label + count);
+  item.description = formatBytes(row.bytes) + (row.growth ? ` · ${formatGrowth(row.growth, Date.now())}` : '');
+
+  const lines = [row.label];
+  if (row.growth) {
+    const since = new Date(row.growth.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    lines.push(`Grew ${formatBytes(row.growth.bytes)} since ${since}, its first measurement after start-up.`);
+  }
+  for (const p of row.procs) lines.push('', `PID ${p.pid} · ${formatBytes(p.bytes)}`, p.command.slice(0, 300));
+  if (row.key === 'host') {
+    const shared = vscode.extensions.all
+      .filter((e) => e.isActive && !e.id.startsWith('vscode.'))
+      .map((e) => label(e.id))
+      .sort((a, b) => a.localeCompare(b));
+    lines.push('', `Shared by: ${shared.join(', ')}`);
+  }
+  item.tooltip = lines.join('\n');
+  return item;
 }
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -47,29 +101,41 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const output = vscode.window.createOutputChannel('Memory Monitor');
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right);
-  context.subscriptions.push(output, status);
-  output.appendLine(`Activated in extension host ${process.pid}`);
-
+  status.command = `${VIEW_ID}.focus`;
+  const changed = new vscode.EventEmitter<void>();
   const tracker = new GrowthTracker();
   let rows: Row[] | undefined; // undefined after a failed snapshot
   let busy = false;
   let timer: NodeJS.Timeout | undefined;
-  const panelVisible = false; // Step 7 sets this from the tree view
+
+  const view = vscode.window.createTreeView<Row>(VIEW_ID, {
+    treeDataProvider: {
+      onDidChangeTreeData: changed.event,
+      getChildren: (row) => (row ? [] : rows ?? []),
+      getTreeItem: treeItem,
+    },
+  });
+  view.description = vscode.workspace.name;
+  context.subscriptions.push(output, status, changed, view);
+  output.appendLine(`Activated in extension host ${process.pid}`);
 
   const render = () => {
+    changed.fire();
     if (!rows) {
       status.text = '$(pulse) —';
       status.tooltip = 'Memory Monitor: the last measurement failed. See Output → Memory Monitor.';
       status.backgroundColor = undefined;
+      view.message = 'The last measurement failed. See Output → Memory Monitor.';
     } else {
       const total = rows.reduce((sum, r) => sum + r.bytes, 0);
       const warnAboveGB = vscode.workspace.getConfiguration('memoryMonitor').get<number>('warnAboveGB', 3);
-      status.text = `$(pulse) ${formatGB(total)}`;
+      status.text = `$(pulse) ${formatBytes(total)}`;
       status.tooltip =
         "Extension processes of this window. Excludes the window's renderer, " +
         "so it is lower than Activity Monitor's total for VS Code.";
       status.backgroundColor =
         total > warnAboveGB * 1024 ** 3 ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+      view.message = undefined;
     }
     status.show();
   };
@@ -93,11 +159,16 @@ export function activate(context: vscode.ExtensionContext): void {
     timer = setTimeout(async () => {
       await refresh();
       schedule();
-    }, panelVisible ? VISIBLE_MS : HIDDEN_MS);
+    }, view.visible ? VISIBLE_MS : HIDDEN_MS);
   };
 
   context.subscriptions.push(
     { dispose: () => clearTimeout(timer) },
+    vscode.commands.registerCommand('memoryMonitor.refresh', refresh),
+    view.onDidChangeVisibility(() => {
+      if (view.visible) void refresh();
+      schedule(); // switch between the 30 s and 120 s interval
+    }),
     vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('memoryMonitor') && render()),
   );
   void refresh().then(schedule);

@@ -21,6 +21,31 @@
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
+    "views": {
+      "explorer": [
+        {
+          "id": "memoryMonitor.processes",
+          "name": "Memory Monitor"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "memoryMonitor.refresh",
+        "title": "Refresh",
+        "category": "Memory Monitor",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "memoryMonitor.refresh",
+          "when": "view == memoryMonitor.processes",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "Memory Monitor",
       "properties": {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { attribute, GrowthTracker, parsePs, parseTop, TS_EXTENSION, type Group } from '../src/core';
+import { attribute, formatBytes, formatGrowth, GrowthTracker, parsePs, parseTop, TS_EXTENSION, type Group } from '../src/core';
 
 // Compiled to out/test/, so fixtures are two levels up.
 const fixture = (name: string) => readFileSync(join(__dirname, '../../test/fixtures', name), 'utf8');
@@ -190,4 +190,17 @@ test('growth: a PID without a baseline does not count toward its row', () => {
   const now = mem([[1, 160], [2, 900]]);
   g.update(now, at(15));
   assert.deepEqual(g.growth([1, 2], now), { bytes: 60 * MB, since: at(10) });
+});
+
+// --- formatting ---
+
+test('formatBytes uses GB from 1 GB up, MB below', () => {
+  assert.equal(formatBytes(4221 * MB), '4.1 GB');
+  assert.equal(formatBytes(1024 * MB), '1.0 GB');
+  assert.equal(formatBytes(560 * MB), '560 MB');
+});
+
+test('formatGrowth shows hours from 60 minutes up', () => {
+  assert.equal(formatGrowth({ bytes: 1638 * MB, since: at(10) }, at(190)), '+1.6 GB in 3 h');
+  assert.equal(formatGrowth({ bytes: 100 * MB, since: at(10) }, at(55)), '+100 MB in 45 min');
 });

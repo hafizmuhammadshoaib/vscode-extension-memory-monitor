@@ -155,5 +155,14 @@ export class GrowthTracker {
   }
 }
 
-/** 4426039296 → "4.1 GB". Binary units, as Activity Monitor uses. */
-export const formatGB = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+/** 4221 MiB → "4.1 GB", 560 MiB → "560 MB". Binary units, as Activity Monitor uses. */
+export function formatBytes(bytes: number): string {
+  const gb = bytes / 1024 ** 3;
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+/** → "+1.6 GB in 3 h" or "+100 MB in 45 min". */
+export function formatGrowth(growth: Growth, now: number): string {
+  const minutes = Math.round((now - growth.since) / 60_000);
+  return `+${formatBytes(growth.bytes)} in ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`}`;
+}

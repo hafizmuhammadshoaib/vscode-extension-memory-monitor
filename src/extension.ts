@@ -94,7 +94,10 @@ function treeItem(row: Row): vscode.TreeItem {
   const lines = [row.label];
   if (row.growth) {
     const since = new Date(row.growth.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    lines.push(`Grew ${formatBytes(row.growth.bytes)} since ${since}, its first measurement after start-up.`);
+    lines.push(
+      `Grew ${formatBytes(row.growth.bytes)} since ${since} (from ${formatBytes(row.growth.baseline)}), ` +
+        'its first measurement after start-up.',
+    );
   }
   for (const p of row.procs) lines.push('', `PID ${p.pid} · ${formatBytes(p.bytes)}`, p.command.slice(0, 300));
   if (row.key === 'host') {

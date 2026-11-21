@@ -116,11 +116,14 @@ export function parseTop(text: string): Map<number, number> {
 
 export const SETTLE_MS = 10 * 60_000;
 export const MIN_GROWTH_BYTES = 50 * 1024 ** 2;
-/** Longest gap between readings that counts toward settling: a little over the 120 s hidden-panel interval. */
+/** Longest gap between readings that counts toward settling: a little over the 120 s hidden-panel interval.
+ * A longer gap means the Mac slept (or timers stalled), so it counts as 0. */
 export const MAX_GAP_MS = 150_000;
 
 export interface Growth {
   bytes: number;
+  /** Sum of the baselines growth is measured from, shown in the tooltip so a bad one is visible. */
+  baseline: number;
   /** When the oldest baseline in the row was taken (ms since epoch). */
   since: number;
 }
@@ -128,7 +131,7 @@ export interface Growth {
 /**
  * Remembers, per PID, how long it has been observed and its baseline: the first measurement
  * after SETTLE_MS of observation, so start-up indexing never counts as growth (HLD section 7).
- * Gaps longer than MAX_GAP_MS (the Mac asleep) count as MAX_GAP_MS.
+ * Gaps longer than MAX_GAP_MS (the Mac asleep) or negative (clock set back) count as 0.
  * In memory only; a restarted server has a new PID and so starts over.
  */
 export class GrowthTracker {
@@ -143,7 +146,8 @@ export class GrowthTracker {
         this.pids.set(pid, { lastSeen: now, observed: 0 });
         continue;
       }
-      entry.observed += Math.min(now - entry.lastSeen, MAX_GAP_MS);
+      const gap = now - entry.lastSeen;
+      if (gap >= 0 && gap <= MAX_GAP_MS) entry.observed += gap;
       entry.lastSeen = now;
       if (!entry.baseline && entry.observed >= SETTLE_MS) entry.baseline = { bytes: b, at: now };
     }
@@ -152,15 +156,17 @@ export class GrowthTracker {
   /** A row's growth over its PIDs that have a baseline; undefined when there is nothing worth showing. */
   growth(pids: number[], bytes: Map<number, number>): Growth | undefined {
     let total = 0;
+    let from = 0;
     let since = Infinity;
     for (const pid of pids) {
       const baseline = this.pids.get(pid)?.baseline;
       const current = bytes.get(pid);
       if (!baseline || current === undefined) continue;
       total += current - baseline.bytes;
+      from += baseline.bytes;
       since = Math.min(since, baseline.at);
     }
-    return since !== Infinity && total >= MIN_GROWTH_BYTES ? { bytes: total, since } : undefined;
+    return since !== Infinity && total >= MIN_GROWTH_BYTES ? { bytes: total, baseline: from, since } : undefined;
   }
 }
 

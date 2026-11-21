@@ -156,7 +156,7 @@ test('growth: a leak shows after the settle period (HLD example 1)', () => {
 
   const now = mem([[39092, 3174]]); // 16:10, 3.1 GB
   g.update(now, at(190));
-  assert.deepEqual(g.growth([39092], now), { bytes: 1638 * MB, since: at(10) }); // +1.6 GB in 3 h
+  assert.deepEqual(g.growth([39092], now), { bytes: 1638 * MB, baseline: 1536 * MB, since: at(10) }); // +1.6 GB in 3 h
 });
 
 test('growth: a large but flat server shows nothing (HLD example 2)', () => {
@@ -172,16 +172,28 @@ test('growth: a large but flat server shows nothing (HLD example 2)', () => {
 test('growth: time asleep does not count toward settling', () => {
   const g = new GrowthTracker();
   g.update(mem([[1, 150]]), at(0)); // 22:00, then the lid closes
-  g.update(mem([[1, 160]]), at(600)); // 08:00: 10 h later, counted as 2.5 min
-  const now = mem([[1, 1500]]); // still indexing
-  g.update(now, at(605)); // 5 min gap, counted as 2.5 min
-  assert.equal(g.growth([1], now), undefined); // 5 min observed: no baseline, so no false "+1.3 GB"
+  for (const h of [1, 2, 3, 4]) g.update(mem([[1, 160]]), at(h * 60)); // lid opened briefly each hour
+  g.update(mem([[1, 160]]), at(600)); // 08:00
+  const now = mem([[1, 1500]]); // indexing resumes
+  g.update(now, at(605));
+  assert.equal(g.growth([1], now), undefined); // 0 min observed: no false "+1.3 GB in 6 h"
 
-  poll(g, 607, 609, [[1, 1500]]); // 9 min observed
-  g.update(mem([[1, 1510]]), at(611)); // 11 min observed: baseline 1510
+  poll(g, 607, 613, [[1, 1500]]); // 8 min observed
+  g.update(mem([[1, 1510]]), at(615)); // 10 min observed: baseline 1510
   const later = mem([[1, 1700]]);
   g.update(later, at(640));
-  assert.deepEqual(g.growth([1], later), { bytes: 190 * MB, since: at(611) });
+  assert.deepEqual(g.growth([1], later), { bytes: 190 * MB, baseline: 1510 * MB, since: at(615) });
+});
+
+test('growth: setting the clock back does not undo settling', () => {
+  const g = new GrowthTracker();
+  g.update(mem([[1, 100]]), at(0));
+  poll(g, 2, 8, [[1, 100]]); // 8 min observed
+  g.update(mem([[1, 100]]), at(-52)); // clock set back 1 h: gap ignored
+  g.update(mem([[1, 100]]), at(-50)); // 10 min observed: baseline 100
+  const now = mem([[1, 200]]);
+  g.update(now, at(-40));
+  assert.deepEqual(g.growth([1], now), { bytes: 100 * MB, baseline: 100 * MB, since: at(-50) });
 });
 
 test('growth: a restart gives a new PID that starts over', () => {
@@ -200,7 +212,7 @@ test('growth: a restart gives a new PID that starts over', () => {
   g.update(mem([[50000, 200]]), at(201)); // settled: baseline 200 MB
   const later = mem([[50000, 300]]);
   g.update(later, at(260));
-  assert.deepEqual(g.growth([50000], later), { bytes: 100 * MB, since: at(201) });
+  assert.deepEqual(g.growth([50000], later), { bytes: 100 * MB, baseline: 200 * MB, since: at(201) });
 });
 
 test('growth: a row with two PIDs sums them and uses the oldest baseline', () => {
@@ -213,7 +225,7 @@ test('growth: a row with two PIDs sums them and uses the oldest baseline', () =>
   g.update(mem([[12028, 120], [12029, 300]]), at(14)); // 12029 baseline 300
   const now = mem([[12028, 200], [12029, 400]]);
   g.update(now, at(60));
-  assert.deepEqual(g.growth([12028, 12029], now), { bytes: 200 * MB, since: at(10) }); // 100 + 100
+  assert.deepEqual(g.growth([12028, 12029], now), { bytes: 200 * MB, baseline: 400 * MB, since: at(10) }); // 100 + 100, from 100 + 300
 });
 
 test('growth: a PID without a baseline does not count toward its row', () => {
@@ -223,7 +235,7 @@ test('growth: a PID without a baseline does not count toward its row', () => {
   g.update(mem([[1, 100], [2, 10]]), at(10)); // 1 baseline 100; 2 just seen
   const now = mem([[1, 160], [2, 900]]);
   g.update(now, at(12));
-  assert.deepEqual(g.growth([1, 2], now), { bytes: 60 * MB, since: at(10) });
+  assert.deepEqual(g.growth([1, 2], now), { bytes: 60 * MB, baseline: 100 * MB, since: at(10) });
 });
 
 // --- formatting ---
@@ -236,6 +248,6 @@ test('formatBytes uses GB from 1 GB up, MB below', () => {
 });
 
 test('formatGrowth shows hours from 60 minutes up', () => {
-  assert.equal(formatGrowth({ bytes: 1638 * MB, since: at(10) }, at(190)), '+1.6 GB in 3 h');
-  assert.equal(formatGrowth({ bytes: 100 * MB, since: at(10) }, at(55)), '+100 MB in 45 min');
+  assert.equal(formatGrowth({ bytes: 1638 * MB, baseline: 1536 * MB, since: at(10) }, at(190)), '+1.6 GB in 3 h');
+  assert.equal(formatGrowth({ bytes: 100 * MB, baseline: 0, since: at(10) }, at(55)), '+100 MB in 45 min');
 });

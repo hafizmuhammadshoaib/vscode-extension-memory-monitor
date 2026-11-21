@@ -1,0 +1,9 @@
+.vscode/**
+src/**
+test/**
+out/test/**
+**/*.map
+tsconfig.json
+HANDOFF.md
+HLD.md
+PLAN.md

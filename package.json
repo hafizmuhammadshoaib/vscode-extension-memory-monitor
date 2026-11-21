@@ -25,7 +25,8 @@
       "explorer": [
         {
           "id": "memoryMonitor.processes",
-          "name": "Memory Monitor"
+          "name": "Memory Monitor",
+          "when": "memoryMonitor.active"
         }
       ]
     },
@@ -92,6 +93,10 @@
         {
           "command": "memoryMonitor.kill",
           "when": "false"
+        },
+        {
+          "command": "memoryMonitor.refresh",
+          "when": "memoryMonitor.active"
         }
       ]
     },

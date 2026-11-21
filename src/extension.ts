@@ -68,7 +68,7 @@ async function takeSnapshot(tracker: GrowthTracker): Promise<Row[]> {
   tracker.update(bytes, Date.now());
   const commands = new Set(await vscode.commands.getCommands(true));
   return groups
-    .map((g) => {
+    .map((g): Row => {
       const live = g.pids
         .filter((pid) => bytes.has(pid))
         .map((pid) => ({ pid, bytes: bytes.get(pid)!, command: commandOf.get(pid) ?? '' }));
@@ -78,8 +78,7 @@ async function takeSnapshot(tracker: GrowthTracker): Promise<Row[]> {
         procs: live,
         bytes: live.reduce((sum, p) => sum + p.bytes, 0),
         growth: tracker.growth(live.map((p) => p.pid), bytes),
-        action:
-          g.key === 'host' ? 'restartHost' : commands.has(RESTART[g.key] ?? '') ? 'restart' : ('kill' as Row['action']),
+        action: g.key === 'host' ? 'restartHost' : commands.has(RESTART[g.key] ?? '') ? 'restart' : 'kill',
       };
     })
     .filter((row) => row.procs.length > 0)
@@ -112,6 +111,7 @@ function treeItem(row: Row): vscode.TreeItem {
 export function activate(context: vscode.ExtensionContext): void {
   // HLD section 3: macOS only; in a Remote-SSH window the host runs on Linux.
   if (process.platform !== 'darwin') return;
+  void vscode.commands.executeCommand('setContext', 'memoryMonitor.active', true); // shows the view (package.json)
 
   const output = vscode.window.createOutputChannel('Memory Monitor');
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right);
@@ -121,6 +121,14 @@ export function activate(context: vscode.ExtensionContext): void {
   let rows: Row[] | undefined; // undefined after a failed snapshot
   let busy = false;
   let timer: NodeJS.Timeout | undefined;
+
+  // All snapshots run one after another, so none sees another's `ps` or `top` as an Other row.
+  let queue: Promise<unknown> = Promise.resolve();
+  const snapshot = (): Promise<Row[]> => {
+    const next = queue.then(() => takeSnapshot(tracker));
+    queue = next.catch(() => undefined);
+    return next;
+  };
 
   const view = vscode.window.createTreeView<Row>(VIEW_ID, {
     treeDataProvider: {
@@ -158,7 +166,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (busy) return; // never two snapshots at once
     busy = true;
     try {
-      rows = await takeSnapshot(tracker);
+      rows = await snapshot();
     } catch (err) {
       rows = undefined;
       output.appendLine(`${new Date().toISOString()} snapshot failed: ${err instanceof Error ? err.message : err}`);
@@ -195,7 +203,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Kill acts on fresh data, never on a snapshot up to 120 s old (HLD section 8).
   const kill = async (clicked: Row) => {
-    const fresh = (await takeSnapshot(tracker)).find((r) => r.key === clicked.key);
+    const fresh = (await snapshot()).find((r) => r.key === clicked.key);
     if (!fresh) return void vscode.window.showInformationMessage(`${clicked.label} is no longer running.`);
     const ok = await vscode.window.showWarningMessage(
       `Kill ${fresh.label}?`,
@@ -210,7 +218,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!ok) return;
     // The dialog may have stayed open a while: kill only PIDs still in this row now.
     const confirmed = new Set(fresh.procs.map((p) => p.pid));
-    const now = (await takeSnapshot(tracker)).find((r) => r.key === clicked.key);
+    const now = (await snapshot()).find((r) => r.key === clicked.key);
     for (const p of now?.procs ?? []) {
       if (!confirmed.has(p.pid)) continue;
       try {

@@ -98,7 +98,8 @@ function exeName(command: string): string {
 }
 
 const UNIT = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
-const TOP_ROW = /^(\d+)\s+(\d+(?:\.\d+)?)([BKMG])[+-]?\s*$/;
+// `man top`: the PID may end in an architecture marker, `*` meaning non-native (Rosetta).
+const TOP_ROW = /^(\d+)[*+-]?\s+(\d+(?:\.\d+)?)([BKMG])[+-]?\s*$/;
 
 /**
  * Parses `top -l 1 -stats pid,mem` into PID → bytes. Header lines are skipped.
@@ -115,6 +116,8 @@ export function parseTop(text: string): Map<number, number> {
 
 export const SETTLE_MS = 10 * 60_000;
 export const MIN_GROWTH_BYTES = 50 * 1024 ** 2;
+/** Longest gap between readings that counts toward settling: a little over the 120 s hidden-panel interval. */
+export const MAX_GAP_MS = 150_000;
 
 export interface Growth {
   bytes: number;
@@ -123,20 +126,26 @@ export interface Growth {
 }
 
 /**
- * Remembers, per PID, when it was first seen and its baseline: the first measurement
- * at least SETTLE_MS later, so start-up indexing never counts as growth (HLD section 7).
+ * Remembers, per PID, how long it has been observed and its baseline: the first measurement
+ * after SETTLE_MS of observation, so start-up indexing never counts as growth (HLD section 7).
+ * Gaps longer than MAX_GAP_MS (the Mac asleep) count as MAX_GAP_MS.
  * In memory only; a restarted server has a new PID and so starts over.
  */
 export class GrowthTracker {
-  private pids = new Map<number, { firstSeen: number; baseline?: { bytes: number; at: number } }>();
+  private pids = new Map<number, { lastSeen: number; observed: number; baseline?: { bytes: number; at: number } }>();
 
   /** Records one snapshot (PID → bytes) and forgets PIDs that are gone. */
   update(bytes: Map<number, number>, now: number): void {
     for (const pid of this.pids.keys()) if (!bytes.has(pid)) this.pids.delete(pid);
     for (const [pid, b] of bytes) {
       const entry = this.pids.get(pid);
-      if (!entry) this.pids.set(pid, { firstSeen: now });
-      else if (!entry.baseline && now - entry.firstSeen >= SETTLE_MS) entry.baseline = { bytes: b, at: now };
+      if (!entry) {
+        this.pids.set(pid, { lastSeen: now, observed: 0 });
+        continue;
+      }
+      entry.observed += Math.min(now - entry.lastSeen, MAX_GAP_MS);
+      entry.lastSeen = now;
+      if (!entry.baseline && entry.observed >= SETTLE_MS) entry.baseline = { bytes: b, at: now };
     }
   }
 
@@ -157,8 +166,8 @@ export class GrowthTracker {
 
 /** 4221 MiB → "4.1 GB", 560 MiB → "560 MB". Binary units, as Activity Monitor uses. */
 export function formatBytes(bytes: number): string {
-  const gb = bytes / 1024 ** 3;
-  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+  const mb = Math.round(bytes / 1024 ** 2);
+  return mb >= 1024 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${mb} MB`;
 }
 
 /** → "+1.6 GB in 3 h" or "+100 MB in 45 min". */

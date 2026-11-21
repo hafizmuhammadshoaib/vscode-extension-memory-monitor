@@ -49,6 +49,15 @@ test('parseTop handles every unit and the +/- suffix', () => {
   ]);
 });
 
+test('parseTop accepts an architecture marker after the PID (man top)', () => {
+  // `*` = non-native (an Intel binary under Rosetta), `+`/`-` = 64/32-bit native.
+  assert.deepEqual([...parseTop('2470*  512M\n2471+  1M\n2472-  2M\n')], [
+    [2470, 512 * MB],
+    [2471, 1 * MB],
+    [2472, 2 * MB],
+  ]);
+});
+
 test('parseTop leaves out a PID that is not in the output', () => {
   assert.equal(parseTop(fixture('top.txt')).has(999999), false);
 });
@@ -131,11 +140,15 @@ const MIN = 60_000;
 const T0 = Date.UTC(2026, 10, 21, 13, 0); // 13:00
 const at = (minutes: number) => T0 + minutes * MIN;
 const mem = (entries: [number, number][]) => new Map(entries.map(([pid, mb]) => [pid, mb * MB]));
+/** Readings every 2 minutes from `from` to `to` (inclusive), as the poller takes them. */
+const poll = (g: GrowthTracker, from: number, to: number, entries: [number, number][]) => {
+  for (let m = from; m <= to; m += 2) g.update(mem(entries), at(m));
+};
 
 test('growth: a leak shows after the settle period (HLD example 1)', () => {
   const g = new GrowthTracker();
   g.update(mem([[39092, 150]]), at(0)); // 13:00 first seen
-  g.update(mem([[39092, 1400]]), at(5)); // 13:05 indexing
+  poll(g, 2, 8, [[39092, 1400]]); // indexing
   assert.equal(g.growth([39092], mem([[39092, 1400]])), undefined); // no baseline yet
 
   g.update(mem([[39092, 1536]]), at(10)); // 13:10 baseline 1.5 GB
@@ -149,15 +162,32 @@ test('growth: a leak shows after the settle period (HLD example 1)', () => {
 test('growth: a large but flat server shows nothing (HLD example 2)', () => {
   const g = new GrowthTracker();
   g.update(mem([[39092, 150]]), at(0));
+  poll(g, 2, 8, [[39092, 1500]]);
   g.update(mem([[39092, 1536]]), at(10)); // baseline after indexing
   const now = mem([[39092, 1556]]); // +20 MB, under 50 MB
   g.update(now, at(190));
   assert.equal(g.growth([39092], now), undefined);
 });
 
+test('growth: time asleep does not count toward settling', () => {
+  const g = new GrowthTracker();
+  g.update(mem([[1, 150]]), at(0)); // 22:00, then the lid closes
+  g.update(mem([[1, 160]]), at(600)); // 08:00: 10 h later, counted as 2.5 min
+  const now = mem([[1, 1500]]); // still indexing
+  g.update(now, at(605)); // 5 min gap, counted as 2.5 min
+  assert.equal(g.growth([1], now), undefined); // 5 min observed: no baseline, so no false "+1.3 GB"
+
+  poll(g, 607, 609, [[1, 1500]]); // 9 min observed
+  g.update(mem([[1, 1510]]), at(611)); // 11 min observed: baseline 1510
+  const later = mem([[1, 1700]]);
+  g.update(later, at(640));
+  assert.deepEqual(g.growth([1], later), { bytes: 190 * MB, since: at(611) });
+});
+
 test('growth: a restart gives a new PID that starts over', () => {
   const g = new GrowthTracker();
   g.update(mem([[39092, 150]]), at(0));
+  poll(g, 2, 8, [[39092, 1400]]);
   g.update(mem([[39092, 1536]]), at(10));
   g.update(mem([[39092, 3174]]), at(190));
 
@@ -166,6 +196,7 @@ test('growth: a restart gives a new PID that starts over', () => {
   assert.equal(g.growth([50000], after), undefined); // not settled yet
   assert.equal(g.growth([39092], after), undefined); // old PID forgotten
 
+  poll(g, 193, 199, [[50000, 250]]);
   g.update(mem([[50000, 200]]), at(201)); // settled: baseline 200 MB
   const later = mem([[50000, 300]]);
   g.update(later, at(260));
@@ -175,9 +206,11 @@ test('growth: a restart gives a new PID that starts over', () => {
 test('growth: a row with two PIDs sums them and uses the oldest baseline', () => {
   const g = new GrowthTracker();
   g.update(mem([[12028, 50]]), at(0));
-  g.update(mem([[12028, 100], [12029, 40]]), at(5)); // 12029 starts later
+  g.update(mem([[12028, 80]]), at(2));
+  poll(g, 4, 8, [[12028, 100], [12029, 40]]); // 12029 first seen at 4
   g.update(mem([[12028, 100], [12029, 50]]), at(10)); // 12028 baseline 100
-  g.update(mem([[12028, 120], [12029, 300]]), at(15)); // 12029 baseline 300
+  g.update(mem([[12028, 110], [12029, 60]]), at(12));
+  g.update(mem([[12028, 120], [12029, 300]]), at(14)); // 12029 baseline 300
   const now = mem([[12028, 200], [12029, 400]]);
   g.update(now, at(60));
   assert.deepEqual(g.growth([12028, 12029], now), { bytes: 200 * MB, since: at(10) }); // 100 + 100
@@ -186,9 +219,10 @@ test('growth: a row with two PIDs sums them and uses the oldest baseline', () =>
 test('growth: a PID without a baseline does not count toward its row', () => {
   const g = new GrowthTracker();
   g.update(mem([[1, 100]]), at(0));
+  poll(g, 2, 8, [[1, 100]]);
   g.update(mem([[1, 100], [2, 10]]), at(10)); // 1 baseline 100; 2 just seen
   const now = mem([[1, 160], [2, 900]]);
-  g.update(now, at(15));
+  g.update(now, at(12));
   assert.deepEqual(g.growth([1, 2], now), { bytes: 60 * MB, since: at(10) });
 });
 
@@ -198,6 +232,7 @@ test('formatBytes uses GB from 1 GB up, MB below', () => {
   assert.equal(formatBytes(4221 * MB), '4.1 GB');
   assert.equal(formatBytes(1024 * MB), '1.0 GB');
   assert.equal(formatBytes(560 * MB), '560 MB');
+  assert.equal(formatBytes(1023.7 * MB), '1.0 GB'); // not "1024 MB"
 });
 
 test('formatGrowth shows hours from 60 minutes up', () => {

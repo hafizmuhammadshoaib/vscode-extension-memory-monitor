@@ -16,12 +16,22 @@ const HIDDEN_MS = 120_000;
 const EXEC_OPTIONS = { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 };
 const VIEW_ID = 'memoryMonitor.processes';
 
+// HLD section 8. Each is checked with getCommands before Restart is offered; otherwise the row offers Kill.
+// Pylance's command is registered by ms-python.python, which is fine: only the command id matters.
+const RESTART: Record<string, string> = {
+  'ms-python.vscode-pylance': 'python.analysis.restartLanguageServer',
+  [TS_EXTENSION]: 'typescript.restartTsServer',
+  'dbaeumer.vscode-eslint': 'eslint.restart',
+};
+
 export interface Row {
   key: string;
   label: string;
   procs: { pid: number; bytes: number; command: string }[];
   bytes: number;
   growth?: Growth;
+  /** Which inline button the row gets (matches `viewItem` in package.json). */
+  action: 'restart' | 'restartHost' | 'kill';
 }
 
 /** Runs a command; `pid` is known at once so the snapshot can leave its own `ps` out. */
@@ -56,6 +66,7 @@ async function takeSnapshot(tracker: GrowthTracker): Promise<Row[]> {
   if (!bytes.has(process.pid)) throw new Error(`top output not understood:\n${topText.slice(0, 2000)}`);
 
   tracker.update(bytes, Date.now());
+  const commands = new Set(await vscode.commands.getCommands(true));
   return groups
     .map((g) => {
       const live = g.pids
@@ -67,6 +78,8 @@ async function takeSnapshot(tracker: GrowthTracker): Promise<Row[]> {
         procs: live,
         bytes: live.reduce((sum, p) => sum + p.bytes, 0),
         growth: tracker.growth(live.map((p) => p.pid), bytes),
+        action:
+          g.key === 'host' ? 'restartHost' : commands.has(RESTART[g.key] ?? '') ? 'restart' : ('kill' as Row['action']),
       };
     })
     .filter((row) => row.procs.length > 0)
@@ -76,6 +89,7 @@ async function takeSnapshot(tracker: GrowthTracker): Promise<Row[]> {
 function treeItem(row: Row): vscode.TreeItem {
   const count = row.procs.length > 1 ? ` (${row.procs.length})` : '';
   const item = new vscode.TreeItem(row.label + count);
+  item.contextValue = row.action;
   item.description = formatBytes(row.bytes) + (row.growth ? ` · ${formatGrowth(row.growth, Date.now())}` : '');
 
   const lines = [row.label];
@@ -162,9 +176,59 @@ export function activate(context: vscode.ExtensionContext): void {
     }, view.visible ? VISIBLE_MS : HIDDEN_MS);
   };
 
+  // After an action, measure again so the user sees the memory drop.
+  const refreshSoon = () => setTimeout(() => void refresh(), 5_000);
+
+  const restart = async (row: Row) => {
+    await vscode.commands.executeCommand(RESTART[row.key]);
+    refreshSoon();
+  };
+
+  const restartHost = async () => {
+    const ok = await vscode.window.showWarningMessage(
+      'Restart the extension host?',
+      { modal: true, detail: 'Every extension in this window restarts, including GitLens, Copilot and Claude Code.' },
+      'Restart',
+    );
+    if (ok) await vscode.commands.executeCommand('workbench.action.restartExtensionHost');
+  };
+
+  // Kill acts on fresh data, never on a snapshot up to 120 s old (HLD section 8).
+  const kill = async (clicked: Row) => {
+    const fresh = (await takeSnapshot(tracker)).find((r) => r.key === clicked.key);
+    if (!fresh) return void vscode.window.showInformationMessage(`${clicked.label} is no longer running.`);
+    const ok = await vscode.window.showWarningMessage(
+      `Kill ${fresh.label}?`,
+      {
+        modal: true,
+        detail:
+          'Its extension may not start it again until you reload the window.\n\n' +
+          fresh.procs.map((p) => `PID ${p.pid}: ${p.command.slice(0, 200)}`).join('\n\n'),
+      },
+      'Kill',
+    );
+    if (!ok) return;
+    // The dialog may have stayed open a while: kill only PIDs still in this row now.
+    const confirmed = new Set(fresh.procs.map((p) => p.pid));
+    const now = (await takeSnapshot(tracker)).find((r) => r.key === clicked.key);
+    for (const p of now?.procs ?? []) {
+      if (!confirmed.has(p.pid)) continue;
+      try {
+        process.kill(p.pid, 'SIGTERM');
+        output.appendLine(`${new Date().toISOString()} killed PID ${p.pid} (${fresh.label})`);
+      } catch (err) {
+        output.appendLine(`Could not kill PID ${p.pid}: ${err instanceof Error ? err.message : err}`); // already gone
+      }
+    }
+    refreshSoon();
+  };
+
   context.subscriptions.push(
     { dispose: () => clearTimeout(timer) },
     vscode.commands.registerCommand('memoryMonitor.refresh', refresh),
+    vscode.commands.registerCommand('memoryMonitor.restart', restart),
+    vscode.commands.registerCommand('memoryMonitor.restartHost', restartHost),
+    vscode.commands.registerCommand('memoryMonitor.kill', kill),
     view.onDidChangeVisibility(() => {
       if (view.visible) void refresh();
       schedule(); // switch between the 30 s and 120 s interval

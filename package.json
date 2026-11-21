@@ -35,6 +35,24 @@
         "title": "Refresh",
         "category": "Memory Monitor",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "memoryMonitor.restart",
+        "title": "Restart",
+        "category": "Memory Monitor",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "memoryMonitor.restartHost",
+        "title": "Restart Extension Host",
+        "category": "Memory Monitor",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "memoryMonitor.kill",
+        "title": "Kill",
+        "category": "Memory Monitor",
+        "icon": "$(close)"
       }
     ],
     "menus": {
@@ -43,6 +61,37 @@
           "command": "memoryMonitor.refresh",
           "when": "view == memoryMonitor.processes",
           "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "memoryMonitor.restart",
+          "when": "view == memoryMonitor.processes && viewItem == restart",
+          "group": "inline"
+        },
+        {
+          "command": "memoryMonitor.restartHost",
+          "when": "view == memoryMonitor.processes && viewItem == restartHost",
+          "group": "inline"
+        },
+        {
+          "command": "memoryMonitor.kill",
+          "when": "view == memoryMonitor.processes && viewItem == kill",
+          "group": "inline"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "memoryMonitor.restart",
+          "when": "false"
+        },
+        {
+          "command": "memoryMonitor.restartHost",
+          "when": "false"
+        },
+        {
+          "command": "memoryMonitor.kill",
+          "when": "false"
         }
       ]
     },

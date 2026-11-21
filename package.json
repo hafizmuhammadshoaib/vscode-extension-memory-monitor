@@ -18,7 +18,7 @@
   "scripts": {
     "compile": "tsc -p .",
     "test": "tsc -p . && node --test out/test/*.test.js",
-    "package": "npx @vscode/vsce package"
+    "package": "npx @vscode/vsce package --allow-missing-repository --skip-license"
   },
   "contributes": {
     "views": {

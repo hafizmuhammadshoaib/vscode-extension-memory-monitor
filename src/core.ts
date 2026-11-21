@@ -89,6 +89,8 @@ function matchExtension(command: string, exts: Ext[]): string | undefined {
 }
 
 /** "…/MacOS/Code Helper (Plugin) --flag /x/server.js" → "server.js"; "/usr/bin/git status" → "git". */
+// ponytail: splits on spaces, so a path with a space ("/Applications/Visual Studio Code.app/…") names it "Visual".
+// Only Other rows use this, and the tooltip shows the full command; parse quoting-free paths properly if it matters.
 function exeName(command: string): string {
   const rest = command.replace(/^.*Code Helper \(Plugin\)\s*/, '');
   const token = rest.split(/\s+/).find((t) => !t.startsWith('-')) ?? rest;
@@ -152,3 +154,6 @@ export class GrowthTracker {
     return since !== Infinity && total >= MIN_GROWTH_BYTES ? { bytes: total, since } : undefined;
   }
 }
+
+/** 4426039296 → "4.1 GB". Binary units, as Activity Monitor uses. */
+export const formatGB = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GB`;

@@ -20,6 +20,19 @@
     "test": "tsc -p . && node --test out/test/*.test.js",
     "package": "npx @vscode/vsce package"
   },
+  "contributes": {
+    "configuration": {
+      "title": "Memory Monitor",
+      "properties": {
+        "memoryMonitor.warnAboveGB": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "description": "The status bar turns to a warning color when this window's extension processes use more than this many GB. Display only; nothing is restarted."
+        }
+      }
+    }
+  },
   "devDependencies": {
     "@types/node": "^18.19.0",
     "@types/vscode": "^1.90.0",

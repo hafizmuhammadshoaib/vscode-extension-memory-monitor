@@ -4,6 +4,11 @@
   "description": "Shows the memory each extension process of this window uses, and lets you restart it.",
   "version": "0.0.1",
   "publisher": "local",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hafizmuhammadshoaib/vscode-extension-memory-monitor.git"
+  },
   "private": true,
   "engines": {
     "vscode": "^1.90.0"
@@ -18,7 +23,7 @@
   "scripts": {
     "compile": "tsc -p .",
     "test": "tsc -p . && node --test out/test/*.test.js",
-    "package": "npx @vscode/vsce package --allow-missing-repository --skip-license"
+    "package": "npx @vscode/vsce package"
   },
   "contributes": {
     "views": {

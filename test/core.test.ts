@@ -145,7 +145,7 @@ const poll = (g: GrowthTracker, from: number, to: number, entries: [number, numb
   for (let m = from; m <= to; m += 2) g.update(mem(entries), at(m));
 };
 
-test('growth: a leak shows after the settle period (HLD example 1)', () => {
+test('growth: a leak shows after the settle period', () => {
   const g = new GrowthTracker();
   g.update(mem([[39092, 150]]), at(0)); // 13:00 first seen
   poll(g, 2, 8, [[39092, 1400]]); // indexing
@@ -159,7 +159,7 @@ test('growth: a leak shows after the settle period (HLD example 1)', () => {
   assert.deepEqual(g.growth([39092], now), { bytes: 1638 * MB, baseline: 1536 * MB, since: at(10) }); // +1.6 GB in 3 h
 });
 
-test('growth: a large but flat server shows nothing (HLD example 2)', () => {
+test('growth: a large but flat server shows nothing', () => {
   const g = new GrowthTracker();
   g.update(mem([[39092, 150]]), at(0));
   poll(g, 2, 8, [[39092, 1500]]);

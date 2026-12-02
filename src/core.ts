@@ -35,7 +35,7 @@ export interface Group {
 export const TS_EXTENSION = 'vscode.typescript-language-features';
 
 /**
- * Groups the host and its descendants by owning extension (HLD section 6).
+ * Groups the host and its descendants by owning extension.
  * `excludePids` drops processes the monitor spawned itself, such as its own `ps`.
  */
 export function attribute(procs: Proc[], hostPid: number, exts: Ext[], excludePids: number[] = []): Group[] {
@@ -131,7 +131,7 @@ export interface Growth {
 
 /**
  * Remembers, per PID, how long it has been observed and its baseline: the first measurement
- * after SETTLE_MS of observation, so start-up indexing never counts as growth (HLD section 7).
+ * after SETTLE_MS of observation, so start-up indexing never counts as growth.
  * Gaps longer than MAX_GAP_MS (the Mac asleep) or negative (clock set back) count as 0.
  * In memory only; a restarted server has a new PID and so starts over.
  */

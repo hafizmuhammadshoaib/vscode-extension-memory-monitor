@@ -16,7 +16,7 @@ const HIDDEN_MS = 120_000;
 const EXEC_OPTIONS = { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 };
 const VIEW_ID = 'memoryMonitor.processes';
 
-// HLD section 8. Each is checked with getCommands before Restart is offered; otherwise the row offers Kill.
+// Each is checked with getCommands before Restart is offered; otherwise the row offers Kill.
 // Pylance's command is registered by ms-python.python, which is fine: only the command id matters.
 const RESTART: Record<string, string> = {
   'ms-python.vscode-pylance': 'python.analysis.restartLanguageServer',
@@ -112,7 +112,7 @@ function treeItem(row: Row): vscode.TreeItem {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
-  // HLD section 3: macOS only; in a Remote-SSH window the host runs on Linux.
+  // macOS only; in a Remote-SSH window the host runs on Linux.
   if (process.platform !== 'darwin') return;
   void vscode.commands.executeCommand('setContext', 'memoryMonitor.active', true); // shows the view (package.json)
 
@@ -204,7 +204,7 @@ export function activate(context: vscode.ExtensionContext): void {
     if (ok) await vscode.commands.executeCommand('workbench.action.restartExtensionHost');
   };
 
-  // Kill acts on fresh data, never on a snapshot up to 120 s old (HLD section 8).
+  // Kill acts on fresh data, never on a snapshot up to 120 s old.
   const kill = async (clicked: Row) => {
     const fresh = (await snapshot()).find((r) => r.key === clicked.key);
     if (!fresh) return void vscode.window.showInformationMessage(`${clicked.label} is no longer running.`);

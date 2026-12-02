@@ -4,6 +4,5 @@ test/**
 out/test/**
 **/*.map
 tsconfig.json
-PLAN.md
 .gitignore
 .nvmrc

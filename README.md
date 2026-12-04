@@ -46,7 +46,13 @@ A process belongs to an extension when its command line contains that extension'
 
 ## Install
 
-The extension is not on the Marketplace yet. Build it from source:
+Install [Memory Monitor](https://marketplace.visualstudio.com/items?itemName=HafizMuhammadShoaibSilat.memory-monitor) from the Visual Studio Marketplace, or run:
+
+```sh
+code --install-extension HafizMuhammadShoaibSilat.memory-monitor
+```
+
+Or build it from source:
 
 ```sh
 git clone https://github.com/hafizmuhammadshoaib/vscode-extension-memory-monitor.git

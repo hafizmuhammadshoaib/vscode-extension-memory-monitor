@@ -3,13 +3,12 @@
   "displayName": "Memory Monitor",
   "description": "Shows the memory each extension process of this window uses, and lets you restart it.",
   "version": "0.0.1",
-  "publisher": "local",
+  "publisher": "HafizMuhammadShoaibSilat",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/hafizmuhammadshoaib/vscode-extension-memory-monitor.git"
   },
-  "private": true,
   "engines": {
     "vscode": "^1.90.0"
   },

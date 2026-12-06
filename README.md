@@ -2,6 +2,8 @@
 
 A VS Code extension that shows how much memory each extension in the current window uses, and lets you restart the ones that grow too big.
 
+![Memory Monitor demo](images/demo.gif)
+
 VS Code runs extensions in a shared extension host, and many of them start their own processes: language servers, linters, `tsserver`. When one of them leaks memory, Activity Monitor only shows a row of identical "Code Helper (Plugin)" processes. Memory Monitor matches each of those processes to the extension that started it.
 
 ## Features

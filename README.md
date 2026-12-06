@@ -9,19 +9,12 @@ VS Code runs extensions in a shared extension host, and many of them start their
 ## Features
 
 - **Status bar:** the total memory of this window's extension processes. It turns to a warning color above `memoryMonitor.warnAboveGB`. Click it to open the panel.
-- **Explorer panel:** one row per extension, sorted by memory. Example:
+- **Explorer panel:** one row per extension, sorted by memory:
 
-  ```
-  MEMORY MONITOR  my-project
-    Pylance                 2.4 GB · +1.6 GB in 3 h   ↻
-    TypeScript server       980 MB                    ↻
-    Extension host          610 MB                    ↻
-    ESLint                  240 MB                    ↻
-    Other: server.js        120 MB                    ✕
-  ```
+  <img src="images/panel.png" alt="Memory Monitor panel listing extensions by memory" width="400">
 
   Hover a row to see its PIDs and full command lines. For the extension host, the tooltip lists the extensions that share it.
-- **Growth:** a row shows growth (`+1.6 GB in 3 h`) after its processes have been watched for 10 minutes, so memory used while starting up and indexing does not count. Growth below 50 MB is hidden. Time the Mac spends asleep does not count toward the 10 minutes.
+- **Growth:** a row shows growth (`+115 MB in 3 h`) after its processes have been watched for 10 minutes, so memory used while starting up and indexing does not count. Growth below 50 MB is hidden. Time the Mac spends asleep does not count toward the 10 minutes.
 - **Actions** (the button on each row):
   - **Restart** uses the extension's own restart command, when it has one: Pylance, the TypeScript server and ESLint.
   - **Restart Extension Host** restarts every extension in the window, after you confirm.

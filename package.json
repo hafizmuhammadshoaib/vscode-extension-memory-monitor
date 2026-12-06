@@ -2,7 +2,7 @@
   "name": "memory-monitor",
   "displayName": "Memory Monitor",
   "description": "Shows the memory each extension process of this window uses, and lets you restart it.",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "publisher": "HafizMuhammadShoaibSilat",
   "icon": "images/icon.png",
   "license": "MIT",
